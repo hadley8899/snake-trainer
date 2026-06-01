@@ -12,13 +12,15 @@ def play(model_path):
         raise FileNotFoundError(f"Model not found: {model_path}")
 
     agent = Agent()
-    agent.load(model_path)
-    agent.epsilon = 0
+    if not agent.load(model_path):
+        raise RuntimeError(
+            "Model checkpoint is incompatible with the current network input size. "
+        )
     game = SnakeGame(render=True, speed=30)
 
     while True:
         state = game.get_state()
-        action = agent.get_action(state)
+        action = agent.get_action(state, explore=False)
         reward, done, score = game.play_step(action)
         if done:
             print(f"Game over | Score: {score} | Reward: {reward}")

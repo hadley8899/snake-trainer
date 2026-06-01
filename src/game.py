@@ -30,6 +30,7 @@ NORMAL_FOOD_HIGHLIGHT = (248, 140, 140)
 JUICY_FOOD = (255, 157, 44)
 JUICY_FOOD_HIGHLIGHT = (255, 206, 120)
 HUD_BG = (10, 14, 20, 185)
+STATE_SIZE = 29
 
 
 class SnakeGame:
@@ -40,7 +41,7 @@ class SnakeGame:
         block_size=20,
         speed=40,
         render=False,
-        juicy_spawn_chance=0.02,
+        juicy_spawn_chance=0.01,
         juicy_lifetime_steps=120,
     ):
         self.width = width
@@ -120,8 +121,11 @@ class SnakeGame:
             self.juicy_timer = self.juicy_lifetime_steps
 
     def _get_target_food(self):
-        # Prioritize juicy food when present.
-        return self.juicy_food if self.juicy_food is not None else self.normal_food
+        if self.juicy_food is None:
+            return self.normal_food
+        normal_distance = abs(self.head.x - self.normal_food.x) + abs(self.head.y - self.normal_food.y)
+        juicy_distance = abs(self.head.x - self.juicy_food.x) + abs(self.head.y - self.juicy_food.y)
+        return self.juicy_food if juicy_distance < normal_distance else self.normal_food
 
     def play_step(self, action):
         self.frame_iteration += 1
@@ -159,8 +163,8 @@ class SnakeGame:
             self._place_normal_food()
 
         if self.juicy_food is not None and self.head == self.juicy_food:
-            self.score += 3
-            reward = 25
+            self.score += 2
+            reward = 16
             ate_food = True
             self.juicy_food = None
             self.juicy_timer = 0
@@ -294,6 +298,17 @@ class SnakeGame:
 
         self.head = Point(x, y)
 
+    def _free_steps(self, point, dx, dy):
+        steps = 0
+        x, y = point.x, point.y
+        while True:
+            x += dx * self.block_size
+            y += dy * self.block_size
+            test_point = Point(x, y)
+            if self._is_collision(test_point):
+                return steps
+            steps += 1
+
     def get_state(self):
         head = self.head
         point_left = Point(head.x - self.block_size, head.y)
@@ -306,6 +321,44 @@ class SnakeGame:
         dir_right = self.direction == Direction.RIGHT
         dir_up = self.direction == Direction.UP
         dir_down = self.direction == Direction.DOWN
+
+        max_dx = max(1, self.width - self.block_size)
+        max_dy = max(1, self.height - self.block_size)
+        max_manhattan = max_dx + max_dy
+
+        food_dx_norm = (food.x - head.x) / max_dx
+        food_dy_norm = (food.y - head.y) / max_dy
+        food_dist_norm = (abs(food.x - head.x) + abs(food.y - head.y)) / max_manhattan
+
+        wall_left = head.x / max_dx
+        wall_right = (self.width - self.block_size - head.x) / max_dx
+        wall_up = head.y / max_dy
+        wall_down = (self.height - self.block_size - head.y) / max_dy
+
+        max_steps_x = max(1, self.width // self.block_size)
+        max_steps_y = max(1, self.height // self.block_size)
+        free_left = self._free_steps(head, -1, 0) / max_steps_x
+        free_right = self._free_steps(head, 1, 0) / max_steps_x
+        free_up = self._free_steps(head, 0, -1) / max_steps_y
+        free_down = self._free_steps(head, 0, 1) / max_steps_y
+
+        tail_left = tail_right = tail_up = tail_down = 0
+        if len(self.snake) >= 2:
+            tail = self.snake[-1]
+            prev = self.snake[-2]
+            if tail.x < prev.x:
+                tail_left = 1
+            elif tail.x > prev.x:
+                tail_right = 1
+            elif tail.y < prev.y:
+                tail_up = 1
+            elif tail.y > prev.y:
+                tail_down = 1
+
+        board_cells = (self.width // self.block_size) * (self.height // self.block_size)
+        length_ratio = len(self.snake) / max(1, board_cells)
+        juicy_present = 1.0 if self.juicy_food is not None else 0.0
+        juicy_timer_norm = self.juicy_timer / max(1, self.juicy_lifetime_steps)
 
         state = [
             # Danger straight
@@ -333,5 +386,26 @@ class SnakeGame:
             food.x > self.head.x,  # food right
             food.y < self.head.y,  # food up
             food.y > self.head.y,  # food down
+            # Global context features
+            food_dx_norm,
+            food_dy_norm,
+            food_dist_norm,
+            wall_left,
+            wall_right,
+            wall_up,
+            wall_down,
+            free_left,
+            free_right,
+            free_up,
+            free_down,
+            tail_left,
+            tail_right,
+            tail_up,
+            tail_down,
+            length_ratio,
+            juicy_present,
+            juicy_timer_norm,
         ]
-        return np.array(state, dtype=int)
+        if len(state) != STATE_SIZE:
+            raise ValueError(f"State size mismatch: expected {STATE_SIZE}, got {len(state)}")
+        return np.array(state, dtype=np.float32)

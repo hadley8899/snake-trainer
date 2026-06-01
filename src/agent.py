@@ -5,6 +5,7 @@ import random
 import torch
 
 from src.model import LinearQNet, QTrainer
+from src.game import STATE_SIZE
 
 
 MAX_MEMORY = 100_000
@@ -12,7 +13,7 @@ BATCH_SIZE = 1000
 LR = 0.001
 TARGET_UPDATE_GAMES = 10
 EPSILON_START = 1.0
-EPSILON_MIN = 0.05
+EPSILON_MIN = 0.01
 EPSILON_DECAY = 0.995
 
 
@@ -22,8 +23,8 @@ class Agent:
         self.epsilon = EPSILON_START
         self.gamma = 0.9
         self.memory = deque(maxlen=MAX_MEMORY)
-        self.model = LinearQNet(11, 256, 3)
-        self.target_model = LinearQNet(11, 256, 3)
+        self.model = LinearQNet(STATE_SIZE, 256, 3)
+        self.target_model = LinearQNet(STATE_SIZE, 256, 3)
         self.update_target_model()
         self.trainer = QTrainer(self.model, self.target_model, lr=LR, gamma=self.gamma)
 
@@ -42,11 +43,12 @@ class Agent:
     def train_short_memory(self, state, action, reward, next_state, done):
         self.trainer.train_step(state, action, reward, next_state, done)
 
-    def get_action(self, state):
-        # Tradeoff exploration / exploitation
+    def update_epsilon(self):
         self.epsilon = max(EPSILON_MIN, EPSILON_START * (EPSILON_DECAY ** self.n_games))
+
+    def get_action(self, state, explore=True):
         final_move = [0, 0, 0]
-        if random.random() < self.epsilon:
+        if explore and random.random() < self.epsilon:
             move = random.randint(0, 2)
             final_move[move] = 1
             return final_move
@@ -58,8 +60,13 @@ class Agent:
         return final_move
 
     def load(self, model_path):
-        self.model.load(model_path, map_location=torch.device("cpu"))
+        try:
+            self.model.load(model_path, map_location=torch.device("cpu"))
+        except RuntimeError as exc:
+            print(f"Could not load model from {model_path}: {exc}")
+            return False
         self.update_target_model()
+        return True
 
     def update_target_model(self):
         self.target_model.load_state_dict(self.model.state_dict())

@@ -1,6 +1,6 @@
 # Snake AI (DQN) - Python + PyTorch + Pygame
 
-A beginner-friendly reinforcement learning project where a Snake agent learns with Deep Q-Learning (no Gymnasium / SB3).
+A reinforcement learning project where a Snake agent learns with Deep Q-Learning (no Gymnasium / SB3).
 
 ## Features
 
@@ -12,7 +12,7 @@ A beginner-friendly reinforcement learning project where a Snake agent learns wi
 - Resume training from last checkpoint
 - Two food types:
   - Normal food (always present)
-  - Juicy food (high value, temporary, expires)
+  - Juicy food (high-value, temporary, expires)
 
 ## Project Structure
 
@@ -106,4 +106,3 @@ python play.py --model models/best_model.pth
 ```bash
 SDL_VIDEODRIVER=x11 python train.py --render
 ```
-

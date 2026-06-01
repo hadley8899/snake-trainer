@@ -27,4 +27,3 @@ dist/
 # Model and training outputs
 models/*
 !models/.gitkeep
-

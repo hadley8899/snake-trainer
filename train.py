@@ -42,21 +42,24 @@ def train(render=False, speed=40, resume=True):
     game = SnakeGame(render=render, speed=speed)
 
     if resume and os.path.exists(LATEST_MODEL_PATH):
-        agent.load(LATEST_MODEL_PATH)
-        saved = _load_training_state()
-        if saved is not None:
-            agent.n_games = int(saved.get("n_games", 0))
-            record = int(saved.get("record", 0))
-            total_score = float(saved.get("total_score", 0))
-            scores = list(saved.get("scores", []))
-            mean_scores = list(saved.get("mean_scores", []))
-            if scores and mean_scores:
-                plot(scores, mean_scores)
-        print(f"Resumed from {LATEST_MODEL_PATH} (games: {agent.n_games}, record: {record})")
+        if agent.load(LATEST_MODEL_PATH):
+            saved = _load_training_state()
+            if saved is not None:
+                agent.n_games = int(saved.get("n_games", 0))
+                record = int(saved.get("record", 0))
+                total_score = float(saved.get("total_score", 0))
+                scores = list(saved.get("scores", []))
+                mean_scores = list(saved.get("mean_scores", []))
+                if scores and mean_scores:
+                    plot(scores, mean_scores)
+            print(f"Resumed from {LATEST_MODEL_PATH} (games: {agent.n_games}, record: {record})")
+        else:
+            print("Checkpoint is incompatible with current state size. Starting a fresh run.")
 
     while True:
         state_old = game.get_state()
-        final_move = agent.get_action(state_old)
+        agent.update_epsilon()
+        final_move = agent.get_action(state_old, explore=True)
         mean_score = total_score / agent.n_games if agent.n_games > 0 else 0.0
         game.set_hud(
             [
