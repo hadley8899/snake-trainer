@@ -46,9 +46,10 @@ class Agent:
     def update_epsilon(self):
         self.epsilon = max(EPSILON_MIN, EPSILON_START * (EPSILON_DECAY ** self.n_games))
 
-    def get_action(self, state, explore=True):
+    def get_action(self, state, explore=True, epsilon=None):
         final_move = [0, 0, 0]
-        if explore and random.random() < self.epsilon:
+        explore_rate = self.epsilon if epsilon is None else epsilon
+        if explore and random.random() < explore_rate:
             move = random.randint(0, 2)
             final_move[move] = 1
             return final_move

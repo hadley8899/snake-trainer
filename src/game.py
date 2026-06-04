@@ -30,7 +30,7 @@ NORMAL_FOOD_HIGHLIGHT = (248, 140, 140)
 JUICY_FOOD = (255, 157, 44)
 JUICY_FOOD_HIGHLIGHT = (255, 206, 120)
 HUD_BG = (10, 14, 20, 185)
-STATE_SIZE = 29
+STATE_SIZE = 43
 
 
 class SnakeGame:
@@ -54,16 +54,14 @@ class SnakeGame:
 
         self.display = None
         self.clock = None
+        self.font_main = None
+        self.font_small = None
         if self.render:
             pygame.init()
             pygame.display.set_caption("Snake AI")
             self.display = pygame.display.set_mode((self.width, self.height))
             self.clock = pygame.time.Clock()
-            self.font_main = pygame.font.Font(None, 25)
-            self.font_small = pygame.font.Font(None, 21)
-        else:
-            self.font_main = None
-            self.font_small = None
+            self._init_fonts()
 
         self.direction = Direction.RIGHT
         self.head = None
@@ -96,6 +94,12 @@ class SnakeGame:
 
     def set_hud(self, lines):
         self.hud_lines = list(lines)
+
+    def _init_fonts(self):
+        if self.font_main is None:
+            self.font_main = pygame.font.Font(None, 25)
+        if self.font_small is None:
+            self.font_small = pygame.font.Font(None, 21)
 
     def _random_free_point(self, excluded_points=None):
         excluded = set(excluded_points or [])
@@ -198,12 +202,19 @@ class SnakeGame:
         return False
 
     def _update_ui(self):
+        self.draw(self.display)
+        pygame.display.flip()
+
+    def draw(self, display):
+        self._init_fonts()
+        previous_display = self.display
+        self.display = display
         self.display.fill(BG_DARK)
         self._draw_grid()
         self._draw_snake()
         self._draw_foods()
         self._draw_hud()
-        pygame.display.flip()
+        self.display = previous_display
 
     def _draw_grid(self):
         for x in range(0, self.width, self.block_size):
@@ -309,6 +320,60 @@ class SnakeGame:
                 return steps
             steps += 1
 
+    def _direction_vectors(self):
+        if self.direction == Direction.RIGHT:
+            return (1, 0), (0, 1), (0, -1)
+        if self.direction == Direction.LEFT:
+            return (-1, 0), (0, -1), (0, 1)
+        if self.direction == Direction.UP:
+            return (0, -1), (1, 0), (-1, 0)
+        return (0, 1), (-1, 0), (1, 0)
+
+    def _next_point(self, point, dx, dy):
+        return Point(point.x + dx * self.block_size, point.y + dy * self.block_size)
+
+    def _would_eat_food(self, point):
+        return point == self.normal_food or (self.juicy_food is not None and point == self.juicy_food)
+
+    def _is_blocked(self, point, occupied):
+        if point.x > self.width - self.block_size or point.x < 0:
+            return True
+        if point.y > self.height - self.block_size or point.y < 0:
+            return True
+        return point in occupied
+
+    def _reachable_space_ratio(self, start, vacate_tail=True):
+        occupied = set(self.snake)
+        if vacate_tail and self.snake:
+            occupied.discard(self.snake[-1])
+        if self._is_blocked(start, occupied):
+            return 0.0
+
+        max_cells = (self.width // self.block_size) * (self.height // self.block_size)
+        frontier = [start]
+        visited = {start}
+        occupied.add(start)
+
+        while frontier:
+            point = frontier.pop()
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                next_point = self._next_point(point, dx, dy)
+                if next_point in visited or self._is_blocked(next_point, occupied):
+                    continue
+                visited.add(next_point)
+                frontier.append(next_point)
+
+        return len(visited) / max(1, max_cells)
+
+    def _food_features(self, food, max_dx, max_dy, max_manhattan):
+        if food is None:
+            return [0.0, 0.0, 0.0]
+        return [
+            (food.x - self.head.x) / max_dx,
+            (food.y - self.head.y) / max_dy,
+            (abs(food.x - self.head.x) + abs(food.y - self.head.y)) / max_manhattan,
+        ]
+
     def get_state(self):
         head = self.head
         point_left = Point(head.x - self.block_size, head.y)
@@ -341,6 +406,16 @@ class SnakeGame:
         free_right = self._free_steps(head, 1, 0) / max_steps_x
         free_up = self._free_steps(head, 0, -1) / max_steps_y
         free_down = self._free_steps(head, 0, 1) / max_steps_y
+        straight_vec, right_vec, left_vec = self._direction_vectors()
+        relative_free_steps = []
+        relative_reachable_space = []
+        for dx, dy in (straight_vec, right_vec, left_vec):
+            max_steps = max_steps_x if dx else max_steps_y
+            relative_free_steps.append(self._free_steps(head, dx, dy) / max_steps)
+            next_point = self._next_point(head, dx, dy)
+            relative_reachable_space.append(
+                self._reachable_space_ratio(next_point, vacate_tail=not self._would_eat_food(next_point))
+            )
 
         tail_left = tail_right = tail_up = tail_down = 0
         if len(self.snake) >= 2:
@@ -357,8 +432,13 @@ class SnakeGame:
 
         board_cells = (self.width // self.block_size) * (self.height // self.block_size)
         length_ratio = len(self.snake) / max(1, board_cells)
+        timeout_limit = max(1, 100 * len(self.snake))
+        timeout_progress = min(1.0, self.frame_iteration / timeout_limit)
         juicy_present = 1.0 if self.juicy_food is not None else 0.0
         juicy_timer_norm = self.juicy_timer / max(1, self.juicy_lifetime_steps)
+        target_is_juicy = 1.0 if food == self.juicy_food and self.juicy_food is not None else 0.0
+        normal_food_features = self._food_features(self.normal_food, max_dx, max_dy, max_manhattan)
+        juicy_food_features = self._food_features(self.juicy_food, max_dx, max_dy, max_manhattan)
 
         state = [
             # Danger straight
@@ -398,13 +478,19 @@ class SnakeGame:
             free_right,
             free_up,
             free_down,
+            *relative_free_steps,
+            *relative_reachable_space,
             tail_left,
             tail_right,
             tail_up,
             tail_down,
             length_ratio,
+            timeout_progress,
             juicy_present,
             juicy_timer_norm,
+            target_is_juicy,
+            *normal_food_features,
+            *juicy_food_features,
         ]
         if len(state) != STATE_SIZE:
             raise ValueError(f"State size mismatch: expected {STATE_SIZE}, got {len(state)}")

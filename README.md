@@ -58,10 +58,28 @@ Headless (fastest):
 python train.py
 ```
 
+Headless with multiple concurrent games feeding one shared DQN:
+
+```bash
+python train.py --games 8 --no-plot
+```
+
+Headless with per-environment exploration spread:
+
+```bash
+python train.py --games 8 --epsilon-spread --min-env-epsilon 0.01 --max-env-epsilon 0.8 --no-plot
+```
+
 With game rendering:
 
 ```bash
 python train.py --render --speed 30
+```
+
+Render multiple concurrent games in one tiled window:
+
+```bash
+python train.py --games 8 --render --speed 30
 ```
 
 Start fresh (ignore checkpoints):
@@ -88,18 +106,29 @@ python play.py --model models/best_model.pth
 
 ## How Learning Works (short version)
 
-- State: 11 features (danger, current direction, relative target-food direction)
+- State: 43 features, including immediate danger, direction, food vectors, wall distances,
+  free-space rays, action-relative free space, reachable area after each candidate move,
+  tail movement, snake length, timeout progress, and juicy-food context.
 - Actions: `[straight, right, left]`
 - Rewards:
   - `+10` normal food
-  - `+25` juicy food
+  - `+16` juicy food
   - `-10` collision / timeout death
   - small shaping for moving toward/away from target food
-- The target food for state/reward shaping is juicy food when active, otherwise normal food.
+- The target food for state/reward shaping is the closer of normal/juicy food when juicy food is active,
+  otherwise normal food.
+- `--games N` runs N independent headless Snake environments in one process. They share
+  the same agent, model, target network, and replay buffer, so training collects experience
+  faster without requiring multiprocessing.
+- `--render --games N` draws those environments in one tiled pygame window.
+- `--epsilon-spread` gives each environment a different fixed exploration rate between
+  `--min-env-epsilon` and `--max-env-epsilon` while still training one shared model.
 
 ## Notes
 
 - Rendering is useful for debugging behavior, but slows training.
+- Existing checkpoints from older state sizes are intentionally ignored as incompatible;
+  start with `--no-resume` after changing state features.
 - Mean score can plateau; improvement often comes in jumps.
 - For Wayland issues with window display, try:
 
